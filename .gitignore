@@ -1,0 +1,9 @@
+# Secrets : ne jamais commiter
+.env
+*.key
+*.pem
+certs/*
+!certs/.gitkeep
+# Données générées
+*.log
+data/

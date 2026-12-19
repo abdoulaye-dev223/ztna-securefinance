@@ -1,0 +1,92 @@
+# ZTNA SecureFinance — Architecture Zero Trust avec détection avancée
+
+> Projet M2 SYRIUS — UCE Cybersécurité 2026 · Abdoulaye DIALLO
+> Rendu du rapport : 3 janvier 2027 · Soutenance : 4 janvier 2027
+
+## 1. Contexte
+SecureFinance Consulting, cabinet de conseil financier, traite des données clients hautement confidentielles.
+- 60 % des employés en télétravail
+- Augmentation des tentatives de phishing ciblées
+
+**Objectif :** concevoir et simuler une architecture ZTNA (Zero Trust Network Access) avec MFA, RBAC,
+chiffrement TLS 1.3, honeypots et supervision centralisée.
+
+## 2. Avancement
+- [x] Étape 0 — Lab : VM Ubuntu 26.04 + Docker, réseau ZTNA-Lab, Kali branchée
+- [x] Étape 0bis — Dépôt Git / GitHub
+- [ ] Étape 1 — Application métier fictive + zones réseau
+- [ ] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
+- [ ] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
+- [ ] Étape 4 — Honeypots (portail, API, leurres)
+- [ ] Étape 5 — Logs et alertes (Grafana + Loki)
+- [ ] Étape 6 — Tests et scénarios d'attaque
+- [ ] Étape 7 — Rapport, diagrammes, démo
+
+## 3. Architecture
+*(diagramme à venir dans `docs/diagrammes/`)*
+
+### Plan d'adressage
+| Machine  | Interface         | IP             | Rôle                           |
+|----------|-------------------|----------------|--------------------------------|
+| ztna-lab | enp0s3 (NAT)      | 10.0.2.15      | Internet + administration SSH  |
+| ztna-lab | enp0s8 (ZTNA-Lab) | 10.10.10.10/24 | Point d'entrée de l'entreprise |
+| Kali     | eth1 (ZTNA-Lab)   | 10.10.10.5     | Télétravailleur / attaquant    |
+
+### Zones et flux
+*(à compléter à l'étape 1)*
+
+## 4. Stack technique
+| Fonction           | Outil                                  |
+|--------------------|----------------------------------------|
+| Virtualisation     | VirtualBox 7.2                         |
+| OS serveur         | Ubuntu Server 26.04.1 LTS              |
+| Conteneurs         | Docker + Docker Compose                |
+| IdP / OIDC / MFA   | Keycloak *(étape 2)*                   |
+| Proxy ZTNA / TLS   | Pomerium *(étape 3)*                   |
+| Application métier | Flask *(étape 1)*                      |
+| Honeypots          | Flask + Canarytokens *(étape 4)*       |
+| Logs / alertes     | Grafana + Loki *(étape 5)*             |
+| Tests              | curl, testssl.sh, Wireshark, OWASP ZAP |
+
+## 5. Installation et lancement
+*(à compléter au fur et à mesure)*
+
+    git clone git@github.com:abdoulaye-dev223/ztna-securefinance.git
+    cd ztna-securefinance
+    cp .env.example .env   # puis renseigner les secrets
+    docker compose up -d
+
+## 6. Comptes de démonstration
+*(à compléter à l'étape 2 — jamais de vrais mots de passe ici)*
+
+| Utilisateur | Rôle | Accès attendu |
+|-------------|------|---------------|
+
+## 7. Tests et preuves
+| # | Test | Résultat attendu | Résultat observé | Preuve |
+|---|------|------------------|------------------|--------|
+| 1 | | | | |
+| 2 | | | | |
+| 3 | | | | |
+| 4 | | | | |
+| 5 | | | | |
+| 6 | | | | |
+
+## 8. Scénarios d'attaque (laboratoire uniquement)
+1. Identifiants compromis → la MFA bloque l'accès
+2. Tentative de contournement des contrôles ZTNA
+3. Tentative d'interception du trafic → protection TLS 1.3
+
+## 9. Structure du dépôt
+    app-finance/   Application métier fictive
+    keycloak/      Configuration de l'IdP
+    pomerium/      Configuration du proxy ZTNA
+    honeypots/     Portail et API leurres
+    monitoring/    Grafana + Loki
+    certs/         Certificats (clés privées ignorées par Git)
+    scripts/       Scripts de démonstration et de tests
+    docs/          Diagrammes, preuves, rapport
+
+## 10. Journal de bord
+- **19/12/2026** — Mise en place du lab : VM Ubuntu 26.04, Docker, réseau ZTNA-Lab, IP fixe 10.10.10.10, Kali connectée.
+- **20/12/2026** — Création du dépôt GitHub.
