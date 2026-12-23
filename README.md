@@ -14,7 +14,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 ## 2. Avancement
 - [x] Étape 0 — Lab : VM Ubuntu 26.04 + Docker, réseau ZTNA-Lab, Kali branchée
 - [x] Étape 0bis — Dépôt Git / GitHub
-- [ ] Étape 1 — Application métier fictive + zones réseau
+- [x] Étape 1 — Application métier fictive + zones réseau
 - [ ] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
 - [ ] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
 - [ ] Étape 4 — Honeypots (portail, API, leurres)
@@ -33,7 +33,17 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Kali     | eth1 (ZTNA-Lab)   | 10.10.10.5     | Télétravailleur / attaquant    |
 
 ### Zones et flux
-*(à compléter à l'étape 1)*
+| Zone | Réseau Docker | Composants | Exposition |
+|------|---------------|------------|------------|
+| EDGE | `ztna-edge` | Pomerium *(étape 3)* | Seul point d'entrée prévu : `10.10.10.10:443` |
+| APPS | `ztna-apps` (`internal: true`) | `app-finance` :5000 | Aucun port publié, aucun accès Internet |
+| Hôte | pare-feu `ufw` | SSH d'administration | `22/tcp` uniquement sur `enp0s3` (NAT) |
+
+**Flux autorisés**
+- Kali → `10.10.10.10:443` → Pomerium *(étape 3)*
+- Pomerium → `app-finance:5000` via `ztna-apps`
+- Windows → `127.0.0.1:2222` → SSH `enp0s3:22` (administration du lab)
+- **Tout le reste est refusé par défaut** (`ufw default deny incoming` + réseau Docker interne)
 
 ## 4. Stack technique
 | Fonction           | Outil                                  |
@@ -43,7 +53,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Conteneurs         | Docker + Docker Compose                |
 | IdP / OIDC / MFA   | Keycloak *(étape 2)*                   |
 | Proxy ZTNA / TLS   | Pomerium *(étape 3)*                   |
-| Application métier | Flask *(étape 1)*                      |
+| Application métier | Flask 3.1 + Gunicorn (non-root)        |
 | Honeypots          | Flask + Canarytokens *(étape 4)*       |
 | Logs / alertes     | Grafana + Loki *(étape 5)*             |
 | Tests              | curl, testssl.sh, Wireshark, OWASP ZAP |
@@ -65,10 +75,10 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 ## 7. Tests et preuves
 | # | Test | Résultat attendu | Résultat observé | Preuve |
 |---|------|------------------|------------------|--------|
-| 1 | | | | |
-| 2 | | | | |
-| 3 | | | | |
-| 4 | | | | |
+| T1 | Accès direct à l'app depuis l'hôte (`curl localhost:5000`) | Connexion refusée | `Could not connect to server` | `docs/preuves/T1` |
+| T2 | Accès depuis la zone APPS (conteneur sur `ztna-apps`) | Application fonctionnelle | `{"status":"ok"}` + 4 clients | `docs/preuves/T2` |
+| T3 | Scan `nmap -p-` depuis Kali (avant ufw) | Port 5000 invisible | Seul `22/tcp` ouvert | `docs/preuves/T3` |
+| T4 | Scan `nmap -p-` depuis Kali (après ufw) | Aucun port ouvert | 65535 ports *filtered* | `docs/preuves/T4` |
 | 5 | | | | |
 | 6 | | | | |
 
@@ -90,3 +100,4 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 ## 10. Journal de bord
 - **19/12/2026** — Mise en place du lab : VM Ubuntu 26.04, Docker, réseau ZTNA-Lab, IP fixe 10.10.10.10, Kali connectée.
 - **20/12/2026** — Création du dépôt GitHub.
+- **23/12/2026** — Étape 1 : application Flask en zone privée (`ztna-apps`), pare-feu ufw, fuseau Europe/Paris, tests T1 à T4 réussis.

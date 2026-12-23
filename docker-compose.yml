@@ -1,0 +1,18 @@
+name: ztna
+
+services:
+  app-finance:
+    build: ./app-finance
+    container_name: app-finance
+    restart: unless-stopped
+    networks:
+      - apps
+    # Aucune section "ports:" : l'application n'est PAS exposée.
+    # Seul le PEP (Pomerium, étape 3) pourra la joindre via le réseau "apps".
+
+networks:
+  edge:            # Zone EDGE : point d'entrée (Pomerium, étape 3)
+    name: ztna-edge
+  apps:            # Zone APPS : applications internes, sans accès Internet
+    name: ztna-apps
+    internal: true
