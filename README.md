@@ -15,7 +15,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 0 — Lab : VM Ubuntu 26.04 + Docker, réseau ZTNA-Lab, Kali branchée
 - [x] Étape 0bis — Dépôt Git / GitHub
 - [x] Étape 1 — Application métier fictive + zones réseau
-- [ ] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
+- [ ] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles *(en cours : Keycloak HTTPS + MFA opérationnels, client OIDC à venir)*
 - [ ] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
 - [ ] Étape 4 — Honeypots (portail, API, leurres)
 - [ ] Étape 5 — Logs et alertes (Grafana + Loki)
@@ -29,7 +29,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Machine  | Interface         | IP             | Rôle                           |
 |----------|-------------------|----------------|--------------------------------|
 | ztna-lab | enp0s3 (NAT)      | 10.0.2.15      | Internet + administration SSH  |
-| ztna-lab | enp0s8 (ZTNA-Lab) | 10.10.10.10/24 | Point d'entrée de l'entreprise |
+| ztna-lab | enp0s8 (ZTNA-Lab) | 10.10.10.10/24 | Point d'entrée de l'entreprise (Keycloak :8443) |
 | Kali     | eth1 (ZTNA-Lab)   | 10.10.10.5     | Télétravailleur / attaquant    |
 
 ### Zones et flux
@@ -37,11 +37,15 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 |------|---------------|------------|------------|
 | EDGE | `ztna-edge` | Pomerium *(étape 3)* | Seul point d'entrée prévu : `10.10.10.10:443` |
 | APPS | `ztna-apps` (`internal: true`) | `app-finance` :5000 | Aucun port publié, aucun accès Internet |
+| IDENTITY | `ztna-identity` (`internal: true`) | PostgreSQL 17 (base Keycloak) | Invisible, joignable uniquement par Keycloak |
+| EDGE (IdP) | `ztna-edge` | Keycloak 26.8 (alias `auth.ztna.lab`) | `10.10.10.10:8443`, HTTPS uniquement |
 | Hôte | pare-feu `ufw` | SSH d'administration | `22/tcp` uniquement sur `enp0s3` (NAT) |
 
 **Flux autorisés**
 - Kali → `10.10.10.10:443` → Pomerium *(étape 3)*
 - Pomerium → `app-finance:5000` via `ztna-apps`
+- Kali → `https://auth.ztna.lab:8443` → Keycloak (redirection OIDC, certificat signé par la CA du lab)
+- Keycloak → `keycloak-db:5432` via `ztna-identity`
 - Windows → `127.0.0.1:2222` → SSH `enp0s3:22` (administration du lab)
 - **Tout le reste est refusé par défaut** (`ufw default deny incoming` + réseau Docker interne)
 
@@ -51,7 +55,8 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Virtualisation     | VirtualBox 7.2                         |
 | OS serveur         | Ubuntu Server 26.04.1 LTS              |
 | Conteneurs         | Docker + Docker Compose                |
-| IdP / OIDC / MFA   | Keycloak *(étape 2)*                   |
+| IdP / OIDC / MFA   | Keycloak 26.8 + PostgreSQL 17, MFA TOTP |
+| PKI du lab         | OpenSSL : CA racine + certificat `*.ztna.lab` |
 | Proxy ZTNA / TLS   | Pomerium *(étape 3)*                   |
 | Application métier | Flask 3.1 + Gunicorn (non-root)        |
 | Honeypots          | Flask + Canarytokens *(étape 4)*       |
@@ -64,13 +69,20 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
     git clone git@github.com:abdoulaye-dev223/ztna-securefinance.git
     cd ztna-securefinance
     cp .env.example .env   # puis renseigner les secrets
+    ./scripts/generer-pki.sh   # CA du lab + certificat *.ztna.lab
     docker compose up -d
 
 ## 6. Comptes de démonstration
 *(à compléter à l'étape 2 — jamais de vrais mots de passe ici)*
 
-| Utilisateur | Rôle | Accès attendu |
-|-------------|------|---------------|
+| Utilisateur | Groupe Keycloak | Accès attendu (étape 3) |
+|-------------|-----------------|-------------------------|
+| `alice.employe` | `employes` | Application Finance |
+| `bob.admin` | `admins` | Application Finance + administration |
+| `eve.externe` | *(aucun)* | **Refusé** malgré mot de passe + MFA valides |
+
+Tous les comptes ont la MFA TOTP obligatoire (*Configure OTP* en action par défaut).
+Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux d'événements utilisateurs et admin activés.
 
 ## 7. Tests et preuves
 | # | Test | Résultat attendu | Résultat observé | Preuve |
@@ -101,3 +113,4 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - **19/12/2026** — Mise en place du lab : VM Ubuntu 26.04, Docker, réseau ZTNA-Lab, IP fixe 10.10.10.10, Kali connectée.
 - **20/12/2026** — Création du dépôt GitHub.
 - **23/12/2026** — Étape 1 : application Flask en zone privée (`ztna-apps`), pare-feu ufw, fuseau Europe/Paris, tests T1 à T4 réussis.
+- **23/12/2026** — Étape 2 (partie 1) : PKI du lab, Keycloak 26.8 en HTTPS (mode production), realm `securefinance`, groupes `employes`/`admins`, 3 utilisateurs, MFA TOTP obligatoire validée, anti-bruteforce, journaux d'événements.
