@@ -17,7 +17,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 1 — Application métier fictive + zones réseau
 - [x] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
 - [x] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
-- [ ] Étape 4 — Honeypots (portail, API, leurres) *(en cours : portail + API opérationnels)*
+- [x] Étape 4 — Honeypots (portail, API, leurres)
 - [ ] Étape 5 — Logs et alertes (Grafana + Loki)
 - [ ] Étape 6 — Tests et scénarios d'attaque
 - [ ] Étape 7 — Rapport, diagrammes, démo
@@ -93,6 +93,8 @@ dans une zone isolée (`ztna-decoy`). Aucun utilisateur légitime n'y accède : 
 Durcissement du conteneur : système de fichiers en lecture seule, `cap_drop: ALL`, `no-new-privileges`, utilisateur non-root.
 Constat : nikto usurpe un User-Agent de navigateur (non détecté par signature), mais il est détecté par son **comportement**.
 
+**Chaîne de leurres (niveau 3)** : `config.old` contient aussi les identifiants d'un compte de service SSO `svc-backup`. Ce compte existe réellement dans Keycloak mais il est **désactivé** : aucun usage légitime n'est possible, donc toute tentative de connexion (`LOGIN_ERROR`, `error="user_disabled"`) est une alerte sans faux positif. Le compte est désactivé plutôt que simplement privé de groupe, pour empêcher un attaquant d'y enrôler sa propre MFA.
+
 ## 5. Installation et lancement
 *(à compléter au fur et à mesure)*
 
@@ -110,6 +112,7 @@ Constat : nikto usurpe un User-Agent de navigateur (non détecté par signature)
 | `alice.employe` | `employes` | Application Finance |
 | `bob.admin` | `admins` | Application Finance + administration |
 | `eve.externe` | *(aucun)* | **Refusé** malgré mot de passe + MFA valides |
+| `svc-backup` | *(aucun — compte **désactivé**)* | **Compte leurre** : toute tentative déclenche `LOGIN_ERROR` / `user_disabled` |
 
 Tous les comptes ont la MFA TOTP obligatoire (*Configure OTP* en action par défaut).
 Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux d'événements utilisateurs et admin activés.
@@ -151,6 +154,7 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 | T18 | Appel de l'API leurre `/api/v1/clients` | 401 + journalisation | 401 + `api_leurre` | `docs/preuves/T18` |
 | T19 | Connexion avec les identifiants trouvés dans `config.old` | Alerte critique | `honeytoken_utilise` (critique) | `docs/preuves/T19` |
 | T20 | Scan `nikto` (60 s) | Détection du balayage | `scan_detecte` : 6 744 chemins distincts en 60 s | `docs/preuves/T20` |
+| T21 | Identifiants `svc-backup` (volés dans `config.old`) essayés sur le vrai Keycloak | Refus + détection | « Account is disabled » ; `LOGIN_ERROR user_disabled`, IP `10.10.10.5` | `docs/preuves/T21` |
 
 ## 8. Scénarios d'attaque (laboratoire uniquement)
 1. Identifiants compromis → la MFA bloque l'accès
@@ -177,3 +181,4 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 - **25/12/2026** — Étape 3b : contrôles contextuels — filtrage par IP source dans Pomerium, horaires d'accès dans l'application avec journalisation JSON ; tests T10 et T11 réussis.
 - **25/12/2026** — Étape 3c : Keycloak limité à TLS 1.3, audit testssl.sh et capture Wireshark ; tests T12 à T15 réussis. **Étape 3 terminée.**
 - **25/12/2026** — Étape 4a : honeypot Web + API isolé (zone DECOY), honeytoken dans `config.old`, détection comportementale des scans ; tests T16 à T20 réussis.
+- **25/12/2026** — Étape 4b : compte leurre `svc-backup` (désactivé) dans Keycloak, identifiants plantés dans le honeypot ; test T21 réussi. **Étape 4 terminée.**

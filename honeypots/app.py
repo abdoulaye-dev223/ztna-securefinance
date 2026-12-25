@@ -79,6 +79,10 @@ DB_HOST=db-finance.interne
 DB_USER=finance_app
 ADMIN_USER=admin.finance
 ADMIN_PASSWORD=Fin@nce-Backup-2025!
+# Compte de service SSO pour les sauvegardes nocturnes
+SSO_URL=https://auth.ztna.lab:8443/realms/securefinance/account
+BACKUP_SSO_USER=svc-backup
+BACKUP_SSO_PASSWORD=Backup-Svc#2025
 """
 
 CLIENTS_CSV = "id;client;iban;encours_eur\n" + "".join(
