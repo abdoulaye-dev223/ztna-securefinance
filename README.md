@@ -16,7 +16,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 0bis — Dépôt Git / GitHub
 - [x] Étape 1 — Application métier fictive + zones réseau
 - [x] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
-- [ ] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3 *(en cours : PEP, RBAC et contrôles contextuels opérationnels ; preuves TLS 1.3 à venir)*
+- [x] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
 - [ ] Étape 4 — Honeypots (portail, API, leurres)
 - [ ] Étape 5 — Logs et alertes (Grafana + Loki)
 - [ ] Étape 6 — Tests et scénarios d'attaque
@@ -62,6 +62,17 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Honeypots          | Flask + Canarytokens *(étape 4)*       |
 | Logs / alertes     | Grafana + Loki *(étape 5)*             |
 | Tests              | curl, testssl.sh, Wireshark, OWASP ZAP |
+
+### Chiffrement TLS
+
+| Point d'entrée | TLS 1.3 | TLS 1.2 | TLS ≤ 1.1 / SSL | Configuration |
+|---|---|---|---|---|
+| Pomerium `:443` | ✅ négocié par défaut (`TLS_AES_256_GCM_SHA384`) | accepté, suites ECDHE + AEAD uniquement | refusés | minimum TLS 1.2 non réglable dans Pomerium Core |
+| Keycloak `:8443` | ✅ (`TLS_AES_256_GCM_SHA384`) | **refusé** (alerte 70 `protocol_version`) | refusés | `KC_HTTPS_PROTOCOLS: TLSv1.3` |
+
+- Certificat : `CN=*.ztna.lab`, émis par `SecureFinance Lab Root CA`, RSA 2048, `sha256WithRSAEncryption`, valide un an.
+- Capture réseau : *Server Hello* en TLS 1.3, aucun HTTP en clair, données applicatives illisibles.
+- Limites et perspectives : SNI visible en clair (pas d'ECH), pas d'échange de clés post-quantique, TLS 1.2 encore accepté par Pomerium.
 
 ## 5. Installation et lancement
 *(à compléter au fur et à mesure)*
@@ -112,6 +123,10 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 | T10c | Bob (admin) hors horaires | Accès (astreinte) | Page Finance | `docs/preuves/T10` |
 | T11a | Accès depuis le réseau de confiance `10.10.10.0/24` | Accès | Page Finance | `docs/preuves/T11` |
 | T11b | Accès hors réseau de confiance (plage réduite à `/30`) | Refus | **403** ; log Pomerium `deny-why-true: source-ip-unauthorized` malgré `claim-ok` | `docs/preuves/T11` |
+| T12 | `openssl s_client` vers Pomerium | TLS 1.3 + certificat vérifié | `TLSv1.3`, `TLS_AES_256_GCM_SHA384`, *verify 0 (ok)* ; TLS 1.2 accepté (ECDHE-AES-GCM) | `docs/preuves/T12` |
+| T13 | `openssl s_client` vers Keycloak | TLS 1.3 uniquement | TLS 1.3 OK ; TLS 1.2 **refusé** (`alert protocol version`) | `docs/preuves/T13` |
+| T14 | Audit `testssl.sh` de Pomerium | Pas de SSL / TLS ≤ 1.1, TLS 1.3 offert | SSLv2/3, TLS 1.0/1.1 *not offered* ; TLS 1.3 *offered* ; forward secrecy OK | `docs/preuves/T14` |
+| T15 | Capture Wireshark sur le réseau du lab | Handshake TLS 1.3, aucun contenu en clair | *Server Hello* TLS 1.3, filtre `http` vide, *Application Data* illisible | `docs/preuves/T15` |
 
 ## 8. Scénarios d'attaque (laboratoire uniquement)
 1. Identifiants compromis → la MFA bloque l'accès
@@ -136,3 +151,4 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 - **25/12/2026** — Étape 2 terminée : MFA enrôlée pour les 3 comptes, client OIDC `pomerium` avec claim `groups`, secrets de Pomerium générés, test T5 réussi (seul Keycloak 8443 exposé).
 - **25/12/2026** — Étape 3a : Pomerium v0.32 en PEP (HTTPS, refus par défaut, RBAC par groupes Keycloak), route `/admin` réservée aux admins, tests T6 à T9 réussis (Eve authentifiée mais refusée).
 - **25/12/2026** — Étape 3b : contrôles contextuels — filtrage par IP source dans Pomerium, horaires d'accès dans l'application avec journalisation JSON ; tests T10 et T11 réussis.
+- **25/12/2026** — Étape 3c : Keycloak limité à TLS 1.3, audit testssl.sh et capture Wireshark ; tests T12 à T15 réussis. **Étape 3 terminée.**

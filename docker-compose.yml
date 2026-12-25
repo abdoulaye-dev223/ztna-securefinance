@@ -42,6 +42,7 @@ services:
       KC_DB_PASSWORD: ${KC_DB_PASSWORD}
       KC_HOSTNAME: https://auth.ztna.lab:8443
       KC_HTTP_ENABLED: "false"
+      KC_HTTPS_PROTOCOLS: TLSv1.3   # TLS 1.3 uniquement
       KC_HTTPS_CERTIFICATE_FILE: /opt/keycloak/conf/certs/ztna.crt
       KC_HTTPS_CERTIFICATE_KEY_FILE: /opt/keycloak/conf/certs/ztna.key
       KC_HEALTH_ENABLED: "true"
