@@ -16,7 +16,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 0bis — Dépôt Git / GitHub
 - [x] Étape 1 — Application métier fictive + zones réseau
 - [x] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
-- [ ] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
+- [ ] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3 *(en cours : PEP, RBAC et contrôles contextuels opérationnels ; preuves TLS 1.3 à venir)*
 - [ ] Étape 4 — Honeypots (portail, API, leurres)
 - [ ] Étape 5 — Logs et alertes (Grafana + Loki)
 - [ ] Étape 6 — Tests et scénarios d'attaque
@@ -29,20 +29,20 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Machine  | Interface         | IP             | Rôle                           |
 |----------|-------------------|----------------|--------------------------------|
 | ztna-lab | enp0s3 (NAT)      | 10.0.2.15      | Internet + administration SSH  |
-| ztna-lab | enp0s8 (ZTNA-Lab) | 10.10.10.10/24 | Point d'entrée de l'entreprise (Keycloak :8443) |
+| ztna-lab | enp0s8 (ZTNA-Lab) | 10.10.10.10/24 | Point d'entrée de l'entreprise (Pomerium :443, Keycloak :8443) |
 | Kali     | eth1 (ZTNA-Lab)   | 10.10.10.5     | Télétravailleur / attaquant    |
 
 ### Zones et flux
 | Zone | Réseau Docker | Composants | Exposition |
 |------|---------------|------------|------------|
-| EDGE | `ztna-edge` | Pomerium *(étape 3)* | Seul point d'entrée prévu : `10.10.10.10:443` |
+| EDGE | `ztna-edge` | Pomerium v0.32 (PEP) | Point d'entrée unique : `10.10.10.10:443` (HTTPS) |
 | APPS | `ztna-apps` (`internal: true`) | `app-finance` :5000 | Aucun port publié, aucun accès Internet |
 | IDENTITY | `ztna-identity` (`internal: true`) | PostgreSQL 17 (base Keycloak) | Invisible, joignable uniquement par Keycloak |
 | EDGE (IdP) | `ztna-edge` | Keycloak 26.8 (alias `auth.ztna.lab`) | `10.10.10.10:8443`, HTTPS uniquement |
 | Hôte | pare-feu `ufw` | SSH d'administration | `22/tcp` uniquement sur `enp0s3` (NAT) |
 
 **Flux autorisés**
-- Kali → `10.10.10.10:443` → Pomerium *(étape 3)*
+- Kali → `https://app.ztna.lab` (`10.10.10.10:443`) → Pomerium (PEP)
 - Pomerium → `app-finance:5000` via `ztna-apps`
 - Kali → `https://auth.ztna.lab:8443` → Keycloak (redirection OIDC, certificat signé par la CA du lab)
 - Keycloak → `keycloak-db:5432` via `ztna-identity`
@@ -57,7 +57,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Conteneurs         | Docker + Docker Compose                |
 | IdP / OIDC / MFA   | Keycloak 26.8 + PostgreSQL 17, MFA TOTP |
 | PKI du lab         | OpenSSL : CA racine + certificat `*.ztna.lab` |
-| Proxy ZTNA / TLS   | Pomerium *(étape 3)*                   |
+| Proxy ZTNA / TLS   | Pomerium v0.32 (PEP, refus par défaut, RBAC) |
 | Application métier | Flask 3.1 + Gunicorn (non-root)        |
 | Honeypots          | Flask + Canarytokens *(étape 4)*       |
 | Logs / alertes     | Grafana + Loki *(étape 5)*             |
@@ -86,6 +86,15 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 
 **Client OIDC `pomerium`** : client confidentiel (Authorization Code flow uniquement), redirection `https://authenticate.ztna.lab/oauth2/callback`, groupes transmis dans le claim `groups`. Son secret est stocké dans `.env` (non versionné).
 
+**Politique d'accès (Pomerium, `pomerium/config.yaml`)** — refus par défaut :
+1. `https://app.ztna.lab/admin` → groupe `admins` uniquement
+2. `https://app.ztna.lab` → groupes `employes` ou `admins`
+3. Tout le reste → refusé (un utilisateur authentifié sans groupe obtient un 403)
+
+**Contrôles contextuels**
+- **Localisation** (Pomerium) : `deny` si l'IP source n'appartient pas au réseau de confiance `10.10.10.0/24`. Un `deny` l'emporte sur un `allow`, même pour un administrateur.
+- **Horaires** (application, défense en profondeur) : les employés n'ont accès que du lundi au vendredi, de 8h à 20h (heure de Paris) ; les admins (astreinte) ne sont pas concernés. Chaque refus est journalisé en JSON (`acces_refuse_horaire`). Ce contrôle est placé dans l'application car les critères horaires de Pomerium (`time_of_day`, `day_of_week`) sont réservés aux éditions Zero/Enterprise.
+
 ## 7. Tests et preuves
 | # | Test | Résultat attendu | Résultat observé | Preuve |
 |---|------|------------------|------------------|--------|
@@ -94,7 +103,15 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 | T3 | Scan `nmap -p-` depuis Kali (avant ufw) | Port 5000 invisible | Seul `22/tcp` ouvert | `docs/preuves/T3` |
 | T4 | Scan `nmap -p-` depuis Kali (après ufw) | Aucun port ouvert | 65535 ports *filtered* | `docs/preuves/T4` |
 | T5 | Scan `nmap -p-` depuis Kali (Keycloak en ligne) | Seul 8443 ouvert | Seul `8443/tcp` ouvert, 65534 ports *filtered* | `docs/preuves/T5` |
-| 6 | | | | |
+| T6 | Alice → `https://app.ztna.lab` | Redirection Keycloak + MFA, puis page Finance | Page Finance, `alice@securefinance.lab`, groupe `employes` | `docs/preuves/T6` |
+| T7 | Alice → `/admin` | Refus (RBAC) | **403 Forbidden** renvoyé par Pomerium | `docs/preuves/T7` |
+| T8 | Bob → `/admin` | Accès autorisé | Page Administration, `bob@securefinance.lab` (`admins`) | `docs/preuves/T8` |
+| T9 | Eve → `https://app.ztna.lab` | Refus malgré mot de passe + MFA valides | **403** ; `/.pomerium/` montre Eve authentifiée mais sans groupe | `docs/preuves/T9` |
+| T10a | Alice dans les horaires | Accès + heure de Paris | Page Finance, heure serveur correcte | `docs/preuves/T10` |
+| T10b | Alice hors horaires (fermeture simulée à 18h) | Refus | **403 « Accès refusé hors horaires »** + événement JSON | `docs/preuves/T10` |
+| T10c | Bob (admin) hors horaires | Accès (astreinte) | Page Finance | `docs/preuves/T10` |
+| T11a | Accès depuis le réseau de confiance `10.10.10.0/24` | Accès | Page Finance | `docs/preuves/T11` |
+| T11b | Accès hors réseau de confiance (plage réduite à `/30`) | Refus | **403** ; log Pomerium `deny-why-true: source-ip-unauthorized` malgré `claim-ok` | `docs/preuves/T11` |
 
 ## 8. Scénarios d'attaque (laboratoire uniquement)
 1. Identifiants compromis → la MFA bloque l'accès
@@ -117,3 +134,5 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 - **23/12/2026** — Étape 1 : application Flask en zone privée (`ztna-apps`), pare-feu ufw, fuseau Europe/Paris, tests T1 à T4 réussis.
 - **23/12/2026** — Étape 2 (partie 1) : PKI du lab, Keycloak 26.8 en HTTPS (mode production), realm `securefinance`, groupes `employes`/`admins`, 3 utilisateurs, MFA TOTP obligatoire validée, anti-bruteforce, journaux d'événements.
 - **25/12/2026** — Étape 2 terminée : MFA enrôlée pour les 3 comptes, client OIDC `pomerium` avec claim `groups`, secrets de Pomerium générés, test T5 réussi (seul Keycloak 8443 exposé).
+- **25/12/2026** — Étape 3a : Pomerium v0.32 en PEP (HTTPS, refus par défaut, RBAC par groupes Keycloak), route `/admin` réservée aux admins, tests T6 à T9 réussis (Eve authentifiée mais refusée).
+- **25/12/2026** — Étape 3b : contrôles contextuels — filtrage par IP source dans Pomerium, horaires d'accès dans l'application avec journalisation JSON ; tests T10 et T11 réussis.

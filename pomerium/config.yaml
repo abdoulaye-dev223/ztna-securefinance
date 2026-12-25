@@ -1,0 +1,49 @@
+# Pomerium - PEP (Policy Enforcement Point) du projet ZTNA SecureFinance
+address: :443
+authenticate_service_url: https://authenticate.ztna.lab
+
+# TLS : certificat *.ztna.lab signé par la CA du lab
+certificate_file: /pomerium/certs/ztna.crt
+certificate_key_file: /pomerium/certs/ztna.key
+# CA du lab, pour faire confiance au certificat de Keycloak
+certificate_authority_file: /pomerium/certs/ca.crt
+
+# Fournisseur d'identité (OIDC) : Keycloak, realm securefinance
+idp_provider: oidc
+idp_provider_url: https://auth.ztna.lab:8443/realms/securefinance
+idp_client_id: pomerium
+idp_scopes: openid profile email
+# Secrets (IDP_CLIENT_SECRET, SHARED_SECRET, COOKIE_SECRET) : variables d'environnement
+
+# En-têtes d'identité transmis à l'application
+jwt_claims_headers: email,groups
+
+# Routes : tout ce qui n'est pas listé ici est refusé (refus par défaut)
+routes:
+  # 1) Zone d'administration : réservée au groupe admins
+  - from: https://app.ztna.lab
+    prefix: /admin
+    to: http://app-finance:5000
+    pass_identity_headers: true
+    policy:
+      # Contexte : refus si la requête ne vient pas du réseau de confiance
+      - deny:
+          not:
+            - source_ip: 10.10.10.0/24
+      - allow:
+          or:
+            - claim/groups: admins
+
+  # 2) Application Finance : employés et admins
+  - from: https://app.ztna.lab
+    to: http://app-finance:5000
+    pass_identity_headers: true
+    policy:
+      # Contexte : refus si la requête ne vient pas du réseau de confiance
+      - deny:
+          not:
+            - source_ip: 10.10.10.0/24
+      - allow:
+          or:
+            - claim/groups: employes
+            - claim/groups: admins

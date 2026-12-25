@@ -5,6 +5,9 @@ services:
   app-finance:
     build: ./app-finance
     container_name: app-finance
+    environment:
+      HEURE_DEBUT: ${HEURE_DEBUT:-8}
+      HEURE_FIN: ${HEURE_FIN:-20}
     restart: unless-stopped
     networks:
       - apps
@@ -55,6 +58,30 @@ services:
       edge:
         aliases:
           - auth.ztna.lab          # Pomerium le joindra sous ce nom (étape 3)
+
+  # ---------- Zone EDGE : PEP ----------
+  pomerium:
+    image: pomerium/pomerium:v0.32.0
+    container_name: pomerium
+    restart: unless-stopped
+    depends_on:
+      - keycloak
+      - app-finance
+    environment:
+      IDP_CLIENT_SECRET: ${POMERIUM_IDP_CLIENT_SECRET}
+      SHARED_SECRET: ${POMERIUM_SHARED_SECRET}
+      COOKIE_SECRET: ${POMERIUM_COOKIE_SECRET}
+      TZ: Europe/Paris
+    volumes:
+      - ./pomerium/config.yaml:/pomerium/config.yaml:ro
+      - ./certs/ztna.crt:/pomerium/certs/ztna.crt:ro
+      - ./certs/ztna.key:/pomerium/certs/ztna.key:ro
+      - ./certs/ca.crt:/pomerium/certs/ca.crt:ro
+    ports:
+      - "10.10.10.10:443:443"   # LE point d'entrée unique du ZTNA
+    networks:
+      - edge   # joint Keycloak (auth.ztna.lab) et reçoit les clients
+      - apps   # seul composant exposé qui peut joindre app-finance
 
 networks:
   edge:            # Zone EDGE : points d'entrée (Keycloak, Pomerium)
