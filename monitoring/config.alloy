@@ -1,0 +1,28 @@
+// Grafana Alloy : collecte des journaux de tous les conteneurs du lab -> Loki
+discovery.docker "conteneurs" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Le nom du conteneur devient l'étiquette "container" (ex. {container="honeypot"})
+discovery.relabel "conteneurs" {
+  targets = []
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "conteneurs" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.conteneurs.targets
+  labels        = {"lab" = "ztna-securefinance"}
+  relabel_rules = discovery.relabel.conteneurs.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

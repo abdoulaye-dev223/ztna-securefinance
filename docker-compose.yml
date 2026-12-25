@@ -83,6 +83,7 @@ services:
     networks:
       - edge   # joint Keycloak (auth.ztna.lab) et reçoit les clients
       - apps   # seul composant exposé qui peut joindre app-finance
+      - monitoring   # accès à Grafana (réservé aux admins)
 
   # ---------- Zone DECOY : leurres ----------
   honeypot:
@@ -103,7 +104,58 @@ services:
     networks:
       - decoy                      # isolé : aucun accès aux zones APPS / IDENTITY
 
+  # ---------- Zone MONITORING : collecte des journaux et alertes ----------
+  loki:
+    image: grafana/loki:3.5.0
+    container_name: loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/config.yaml
+    volumes:
+      - ./monitoring/loki-config.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    networks:
+      - monitoring
+
+  alloy:
+    image: grafana/alloy:v1.10.0
+    container_name: alloy
+    restart: unless-stopped
+    command: run --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
+    depends_on:
+      - loki
+    volumes:
+      - ./monitoring/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # lecture des logs Docker (privilège élevé, voir README)
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    container_name: grafana
+    restart: unless-stopped
+    depends_on:
+      - loki
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD}
+      GF_SERVER_ROOT_URL: https://grafana.ztna.lab
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      TZ: Europe/Paris
+    volumes:
+      - ./monitoring/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./monitoring/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./monitoring/dashboards:/etc/grafana/dashboards:ro
+      - ./monitoring/grafana-alertes.yaml:/etc/grafana/provisioning/alerting/alertes.yaml:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - monitoring   # aucun port publié : accès uniquement via Pomerium
+
 networks:
+  monitoring:      # Zone MONITORING : Loki, Alloy, Grafana (interne)
+    name: ztna-monitoring
+    internal: true
   decoy:           # Zone DECOY : honeypots, isolés du reste du SI
     name: ztna-decoy
   edge:            # Zone EDGE : points d'entrée (Keycloak, Pomerium)
@@ -117,3 +169,5 @@ networks:
 
 volumes:
   keycloak-db:
+  loki-data:
+  grafana-data:

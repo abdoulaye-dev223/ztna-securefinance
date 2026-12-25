@@ -47,3 +47,17 @@ routes:
           or:
             - claim/groups: employes
             - claim/groups: admins
+
+  # 3) Console de supervision (SOC) : réservée au groupe admins
+  - from: https://grafana.ztna.lab
+    to: http://grafana:3000
+    allow_websockets: true
+    preserve_host_header: true   # Grafana vérifie que l'origine correspond à l'hôte
+    pass_identity_headers: true
+    policy:
+      - deny:
+          not:
+            - source_ip: 10.10.10.0/24
+      - allow:
+          or:
+            - claim/groups: admins

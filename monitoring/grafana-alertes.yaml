@@ -1,0 +1,100 @@
+# Règles d'alerte du SOC SecureFinance (provisionnées automatiquement dans Grafana)
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: detection-securefinance
+    folder: SOC SecureFinance
+    interval: 1m
+    rules:
+      - uid: honeytoken-utilise
+        title: "CRITIQUE - Honeytoken utilisé"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: 'sum by (ip) (count_over_time({container="honeypot"} |= "evenement" | json | __error__="" | evenement="honeytoken_utilise" [5m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { gravite: critique }
+        annotations:
+          summary: "Honeytoken utilisé depuis {{ $labels.ip }}"
+          description: "Les faux identifiants de /backup/config.old ont été utilisés : l'attaquant a exploré le honeypot et exfiltré des données. Actions : bloquer l'IP {{ $labels.ip }}, rechercher ses autres traces (Pomerium, Keycloak), vérifier qu'aucun vrai compte n'a été visé."
+
+      - uid: compte-leurre-keycloak
+        title: "CRITIQUE - Compte leurre Keycloak visé"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: 'sum by (ip) (count_over_time({container="keycloak"} |= "LOGIN_ERROR" |= `username="svc-backup"` | regexp `ipAddress="(?P<ip>[^"]+)"` [5m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { gravite: critique }
+        annotations:
+          summary: "Tentative de connexion au compte leurre svc-backup depuis {{ $labels.ip }}"
+          description: "Le compte svc-backup est désactivé et n'a aucun usage légitime : cette tentative provient d'identifiants volés dans le honeypot (aucun faux positif possible). Actions : bloquer l'IP {{ $labels.ip }}, réinitialiser les sessions, déclencher la procédure d'incident."
+
+      - uid: scan-detecte
+        title: "HAUTE - Scan automatisé détecté"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: 'sum by (ip) (count_over_time({container="honeypot"} |= "evenement" | json | __error__="" | evenement="scan_detecte" [5m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { gravite: haute }
+        annotations:
+          summary: "Balayage automatisé depuis {{ $labels.ip }}"
+          description: "Plus de 15 chemins distincts demandés en 60 s sur le honeypot (reconnaissance). Actions : surveiller l'IP {{ $labels.ip }}, vérifier les refus Pomerium associés, envisager un blocage préventif."

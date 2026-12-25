@@ -18,7 +18,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
 - [x] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
 - [x] Étape 4 — Honeypots (portail, API, leurres)
-- [ ] Étape 5 — Logs et alertes (Grafana + Loki)
+- [x] Étape 5 — Logs et alertes (Alloy + Loki + Grafana)
 - [ ] Étape 6 — Tests et scénarios d'attaque
 - [ ] Étape 7 — Rapport, diagrammes, démo
 
@@ -40,6 +40,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | IDENTITY | `ztna-identity` (`internal: true`) | PostgreSQL 17 (base Keycloak) | Invisible, joignable uniquement par Keycloak |
 | EDGE (IdP) | `ztna-edge` | Keycloak 26.8 (alias `auth.ztna.lab`) | `10.10.10.10:8443`, HTTPS uniquement |
 | DECOY | `ztna-decoy` (isolé) | Honeypot (faux portail + fausse API) | `10.10.10.10:8080`, HTTP volontairement |
+| MONITORING | `ztna-monitoring` (`internal: true`) | Alloy, Loki, Grafana | Aucun port publié ; Grafana via Pomerium (admins) |
 | Hôte | pare-feu `ufw` | SSH d'administration | `22/tcp` uniquement sur `enp0s3` (NAT) |
 
 **Flux autorisés**
@@ -48,6 +49,8 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - Kali → `https://auth.ztna.lab:8443` → Keycloak (redirection OIDC, certificat signé par la CA du lab)
 - Keycloak → `keycloak-db:5432` via `ztna-identity`
 - Kali → `http://10.10.10.10:8080` → honeypot (zone DECOY isolée, chaque requête est journalisée)
+- Alloy → socket Docker (lecture des journaux) → `loki:3100`
+- Admin → `https://grafana.ztna.lab` → Pomerium (groupe `admins`) → `grafana:3000` → `loki:3100`
 - Windows → `127.0.0.1:2222` → SSH `enp0s3:22` (administration du lab)
 - **Tout le reste est refusé par défaut** (`ufw default deny incoming` + réseau Docker interne)
 
@@ -62,7 +65,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Proxy ZTNA / TLS   | Pomerium v0.32 (PEP, refus par défaut, RBAC) |
 | Application métier | Flask 3.1 + Gunicorn (non-root)        |
 | Honeypots          | Flask : faux portail + fausse API, détection de scan |
-| Logs / alertes     | Grafana + Loki *(étape 5)*             |
+| Logs / alertes     | Grafana Alloy → Loki 3.5 → Grafana 12 (provisionnés) |
 | Tests              | curl, testssl.sh, Wireshark, OWASP ZAP |
 
 ### Chiffrement TLS
@@ -94,6 +97,24 @@ Durcissement du conteneur : système de fichiers en lecture seule, `cap_drop: AL
 Constat : nikto usurpe un User-Agent de navigateur (non détecté par signature), mais il est détecté par son **comportement**.
 
 **Chaîne de leurres (niveau 3)** : `config.old` contient aussi les identifiants d'un compte de service SSO `svc-backup`. Ce compte existe réellement dans Keycloak mais il est **désactivé** : aucun usage légitime n'est possible, donc toute tentative de connexion (`LOGIN_ERROR`, `error="user_disabled"`) est une alerte sans faux positif. Le compte est désactivé plutôt que simplement privé de groupe, pour empêcher un attaquant d'y enrôler sa propre MFA.
+
+### Supervision et alertes (SOC)
+
+Chaîne de collecte : **Grafana Alloy** (lit les journaux de tous les conteneurs via le socket Docker) → **Loki** (stockage, 14 jours)
+→ **Grafana** (tableau de bord + alertes). Aucun de ces composants n'est exposé : la console est accessible uniquement
+via Pomerium sur `https://grafana.ztna.lab`, **réservée au groupe `admins`** (avec MFA).
+
+Tableau de bord et alertes sont **provisionnés en code** (`monitoring/`), donc versionnés et reproductibles.
+
+| Alerte | Requête (LogQL, fenêtre 5 min) | Gravité |
+|---|---|---|
+| Honeytoken utilisé | `evenement="honeytoken_utilise"` (honeypot), groupé par IP | critique |
+| Compte leurre Keycloak visé | `LOGIN_ERROR` + `username="svc-backup"` (Keycloak), IP extraite par regexp | critique |
+| Scan automatisé détecté | `evenement="scan_detecte"` (honeypot), groupé par IP | haute |
+
+Chaque alerte indique **quoi**, **qui** (IP source) et **que faire** (actions de réponse).
+Ajustements réalisés : exclusion des lignes non JSON (`| __error__=""`) et du faux positif Pomerium `user-unauthenticated`.
+Point de vigilance : le socket Docker monté (en lecture seule) dans Alloy donne un accès très privilégié à l'hôte.
 
 ## 5. Installation et lancement
 *(à compléter au fur et à mesure)*
@@ -155,6 +176,9 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 | T19 | Connexion avec les identifiants trouvés dans `config.old` | Alerte critique | `honeytoken_utilise` (critique) | `docs/preuves/T19` |
 | T20 | Scan `nikto` (60 s) | Détection du balayage | `scan_detecte` : 6 744 chemins distincts en 60 s | `docs/preuves/T20` |
 | T21 | Identifiants `svc-backup` (volés dans `config.old`) essayés sur le vrai Keycloak | Refus + détection | « Account is disabled » ; `LOGIN_ERROR user_disabled`, IP `10.10.10.5` | `docs/preuves/T21` |
+| T22 | Collecte centralisée | Journaux de tous les conteneurs dans Loki | 8 conteneurs présents dans Loki (`label/container/values`) | `docs/preuves/T22` |
+| T23 | Tableau de bord SOC après attaque rejouée | Compteurs mis à jour | Honeytokens 2, compte leurre 2, scans 1, refus PEP 0 (faux positifs exclus) | `docs/preuves/T23` |
+| T24 | Alertes (attaque complète rejouée en < 5 min) | Alertes déclenchées avec IP + actions | **3 alertes en état *Firing*** (honeytoken, compte leurre, scan), IP `10.10.10.5` | `docs/preuves/T24` |
 
 ## 8. Scénarios d'attaque (laboratoire uniquement)
 1. Identifiants compromis → la MFA bloque l'accès
@@ -182,3 +206,4 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 - **25/12/2026** — Étape 3c : Keycloak limité à TLS 1.3, audit testssl.sh et capture Wireshark ; tests T12 à T15 réussis. **Étape 3 terminée.**
 - **25/12/2026** — Étape 4a : honeypot Web + API isolé (zone DECOY), honeytoken dans `config.old`, détection comportementale des scans ; tests T16 à T20 réussis.
 - **25/12/2026** — Étape 4b : compte leurre `svc-backup` (désactivé) dans Keycloak, identifiants plantés dans le honeypot ; test T21 réussi. **Étape 4 terminée.**
+- **25/12/2026** — Étape 5 : collecte Alloy → Loki → Grafana, tableau de bord SOC et 3 alertes provisionnés en code, console protégée par le ZTNA ; tests T22 à T24 réussis. **Socle obligatoire complet.**
