@@ -84,7 +84,28 @@ services:
       - edge   # joint Keycloak (auth.ztna.lab) et reçoit les clients
       - apps   # seul composant exposé qui peut joindre app-finance
 
+  # ---------- Zone DECOY : leurres ----------
+  honeypot:
+    build: ./honeypots
+    container_name: honeypot
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: Europe/Paris
+    ports:
+      - "10.10.10.10:8080:8080"   # « vieux portail admin » en HTTP, volontairement exposé
+    networks:
+      - decoy                      # isolé : aucun accès aux zones APPS / IDENTITY
+
 networks:
+  decoy:           # Zone DECOY : honeypots, isolés du reste du SI
+    name: ztna-decoy
   edge:            # Zone EDGE : points d'entrée (Keycloak, Pomerium)
     name: ztna-edge
   apps:            # Zone APPS : applications internes, sans Internet

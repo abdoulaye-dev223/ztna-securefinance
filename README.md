@@ -17,7 +17,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 1 — Application métier fictive + zones réseau
 - [x] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
 - [x] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
-- [ ] Étape 4 — Honeypots (portail, API, leurres)
+- [ ] Étape 4 — Honeypots (portail, API, leurres) *(en cours : portail + API opérationnels)*
 - [ ] Étape 5 — Logs et alertes (Grafana + Loki)
 - [ ] Étape 6 — Tests et scénarios d'attaque
 - [ ] Étape 7 — Rapport, diagrammes, démo
@@ -29,7 +29,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | Machine  | Interface         | IP             | Rôle                           |
 |----------|-------------------|----------------|--------------------------------|
 | ztna-lab | enp0s3 (NAT)      | 10.0.2.15      | Internet + administration SSH  |
-| ztna-lab | enp0s8 (ZTNA-Lab) | 10.10.10.10/24 | Point d'entrée de l'entreprise (Pomerium :443, Keycloak :8443) |
+| ztna-lab | enp0s8 (ZTNA-Lab) | 10.10.10.10/24 | Point d'entrée de l'entreprise (Pomerium :443, Keycloak :8443, honeypot :8080) |
 | Kali     | eth1 (ZTNA-Lab)   | 10.10.10.5     | Télétravailleur / attaquant    |
 
 ### Zones et flux
@@ -39,6 +39,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | APPS | `ztna-apps` (`internal: true`) | `app-finance` :5000 | Aucun port publié, aucun accès Internet |
 | IDENTITY | `ztna-identity` (`internal: true`) | PostgreSQL 17 (base Keycloak) | Invisible, joignable uniquement par Keycloak |
 | EDGE (IdP) | `ztna-edge` | Keycloak 26.8 (alias `auth.ztna.lab`) | `10.10.10.10:8443`, HTTPS uniquement |
+| DECOY | `ztna-decoy` (isolé) | Honeypot (faux portail + fausse API) | `10.10.10.10:8080`, HTTP volontairement |
 | Hôte | pare-feu `ufw` | SSH d'administration | `22/tcp` uniquement sur `enp0s3` (NAT) |
 
 **Flux autorisés**
@@ -46,6 +47,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - Pomerium → `app-finance:5000` via `ztna-apps`
 - Kali → `https://auth.ztna.lab:8443` → Keycloak (redirection OIDC, certificat signé par la CA du lab)
 - Keycloak → `keycloak-db:5432` via `ztna-identity`
+- Kali → `http://10.10.10.10:8080` → honeypot (zone DECOY isolée, chaque requête est journalisée)
 - Windows → `127.0.0.1:2222` → SSH `enp0s3:22` (administration du lab)
 - **Tout le reste est refusé par défaut** (`ufw default deny incoming` + réseau Docker interne)
 
@@ -59,7 +61,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 | PKI du lab         | OpenSSL : CA racine + certificat `*.ztna.lab` |
 | Proxy ZTNA / TLS   | Pomerium v0.32 (PEP, refus par défaut, RBAC) |
 | Application métier | Flask 3.1 + Gunicorn (non-root)        |
-| Honeypots          | Flask + Canarytokens *(étape 4)*       |
+| Honeypots          | Flask : faux portail + fausse API, détection de scan |
 | Logs / alertes     | Grafana + Loki *(étape 5)*             |
 | Tests              | curl, testssl.sh, Wireshark, OWASP ZAP |
 
@@ -73,6 +75,23 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - Certificat : `CN=*.ztna.lab`, émis par `SecureFinance Lab Root CA`, RSA 2048, `sha256WithRSAEncryption`, valide un an.
 - Capture réseau : *Server Hello* en TLS 1.3, aucun HTTP en clair, données applicatives illisibles.
 - Limites et perspectives : SNI visible en clair (pas d'ECH), pas d'échange de clés post-quantique, TLS 1.2 encore accepté par Pomerium.
+
+### Honeypots (détection)
+
+Un faux portail **« Console Admin Finance »** et une fausse **API** sont exposés en HTTP sur `10.10.10.10:8080`,
+dans une zone isolée (`ztna-decoy`). Aucun utilisateur légitime n'y accède : toute interaction est suspecte.
+
+| Événement JSON | Déclencheur | Gravité |
+|---|---|---|
+| `requete_leurre` | Toute requête (avec détection d'outil par User-Agent) | moyenne |
+| `tentative_connexion_leurre` | Connexion au faux portail (le mot de passe n'est jamais stocké, seulement sa longueur) | haute |
+| `fichier_leurre_consulte` | Lecture de `/backup/config.old` ou de l'export clients | haute |
+| `api_leurre` | Appel à l'API factice `/api/v1/*` | haute |
+| `honeytoken_utilise` | Utilisation des faux identifiants « oubliés » dans `config.old` | **critique** |
+| `scan_detecte` | ≥ 15 chemins distincts en 60 s depuis une même IP | haute |
+
+Durcissement du conteneur : système de fichiers en lecture seule, `cap_drop: ALL`, `no-new-privileges`, utilisateur non-root.
+Constat : nikto usurpe un User-Agent de navigateur (non détecté par signature), mais il est détecté par son **comportement**.
 
 ## 5. Installation et lancement
 *(à compléter au fur et à mesure)*
@@ -127,6 +146,11 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 | T13 | `openssl s_client` vers Keycloak | TLS 1.3 uniquement | TLS 1.3 OK ; TLS 1.2 **refusé** (`alert protocol version`) | `docs/preuves/T13` |
 | T14 | Audit `testssl.sh` de Pomerium | Pas de SSL / TLS ≤ 1.1, TLS 1.3 offert | SSLv2/3, TLS 1.0/1.1 *not offered* ; TLS 1.3 *offered* ; forward secrecy OK | `docs/preuves/T14` |
 | T15 | Capture Wireshark sur le réseau du lab | Handshake TLS 1.3, aucun contenu en clair | *Server Hello* TLS 1.3, filtre `http` vide, *Application Data* illisible | `docs/preuves/T15` |
+| T16 | Connexion au faux portail (`admin`/`admin`) | Refus + journalisation | « incorrect » + `tentative_connexion_leurre` | `docs/preuves/T16` |
+| T17 | `robots.txt` → `/backup/config.old` + export CSV | Fichiers leurres journalisés | `fichier_leurre_consulte` ×2 | `docs/preuves/T17` |
+| T18 | Appel de l'API leurre `/api/v1/clients` | 401 + journalisation | 401 + `api_leurre` | `docs/preuves/T18` |
+| T19 | Connexion avec les identifiants trouvés dans `config.old` | Alerte critique | `honeytoken_utilise` (critique) | `docs/preuves/T19` |
+| T20 | Scan `nikto` (60 s) | Détection du balayage | `scan_detecte` : 6 744 chemins distincts en 60 s | `docs/preuves/T20` |
 
 ## 8. Scénarios d'attaque (laboratoire uniquement)
 1. Identifiants compromis → la MFA bloque l'accès
@@ -152,3 +176,4 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 - **25/12/2026** — Étape 3a : Pomerium v0.32 en PEP (HTTPS, refus par défaut, RBAC par groupes Keycloak), route `/admin` réservée aux admins, tests T6 à T9 réussis (Eve authentifiée mais refusée).
 - **25/12/2026** — Étape 3b : contrôles contextuels — filtrage par IP source dans Pomerium, horaires d'accès dans l'application avec journalisation JSON ; tests T10 et T11 réussis.
 - **25/12/2026** — Étape 3c : Keycloak limité à TLS 1.3, audit testssl.sh et capture Wireshark ; tests T12 à T15 réussis. **Étape 3 terminée.**
+- **25/12/2026** — Étape 4a : honeypot Web + API isolé (zone DECOY), honeytoken dans `config.old`, détection comportementale des scans ; tests T16 à T20 réussis.
