@@ -15,7 +15,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 0 — Lab : VM Ubuntu 26.04 + Docker, réseau ZTNA-Lab, Kali branchée
 - [x] Étape 0bis — Dépôt Git / GitHub
 - [x] Étape 1 — Application métier fictive + zones réseau
-- [ ] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles *(en cours : Keycloak HTTPS + MFA opérationnels, client OIDC à venir)*
+- [x] Étape 2 — Keycloak : OIDC, MFA TOTP, 3 rôles
 - [ ] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
 - [ ] Étape 4 — Honeypots (portail, API, leurres)
 - [ ] Étape 5 — Logs et alertes (Grafana + Loki)
@@ -84,6 +84,8 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 Tous les comptes ont la MFA TOTP obligatoire (*Configure OTP* en action par défaut).
 Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux d'événements utilisateurs et admin activés.
 
+**Client OIDC `pomerium`** : client confidentiel (Authorization Code flow uniquement), redirection `https://authenticate.ztna.lab/oauth2/callback`, groupes transmis dans le claim `groups`. Son secret est stocké dans `.env` (non versionné).
+
 ## 7. Tests et preuves
 | # | Test | Résultat attendu | Résultat observé | Preuve |
 |---|------|------------------|------------------|--------|
@@ -91,7 +93,7 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 | T2 | Accès depuis la zone APPS (conteneur sur `ztna-apps`) | Application fonctionnelle | `{"status":"ok"}` + 4 clients | `docs/preuves/T2` |
 | T3 | Scan `nmap -p-` depuis Kali (avant ufw) | Port 5000 invisible | Seul `22/tcp` ouvert | `docs/preuves/T3` |
 | T4 | Scan `nmap -p-` depuis Kali (après ufw) | Aucun port ouvert | 65535 ports *filtered* | `docs/preuves/T4` |
-| 5 | | | | |
+| T5 | Scan `nmap -p-` depuis Kali (Keycloak en ligne) | Seul 8443 ouvert | Seul `8443/tcp` ouvert, 65534 ports *filtered* | `docs/preuves/T5` |
 | 6 | | | | |
 
 ## 8. Scénarios d'attaque (laboratoire uniquement)
@@ -114,3 +116,4 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 - **20/12/2026** — Création du dépôt GitHub.
 - **23/12/2026** — Étape 1 : application Flask en zone privée (`ztna-apps`), pare-feu ufw, fuseau Europe/Paris, tests T1 à T4 réussis.
 - **23/12/2026** — Étape 2 (partie 1) : PKI du lab, Keycloak 26.8 en HTTPS (mode production), realm `securefinance`, groupes `employes`/`admins`, 3 utilisateurs, MFA TOTP obligatoire validée, anti-bruteforce, journaux d'événements.
+- **25/12/2026** — Étape 2 terminée : MFA enrôlée pour les 3 comptes, client OIDC `pomerium` avec claim `groups`, secrets de Pomerium générés, test T5 réussi (seul Keycloak 8443 exposé).
