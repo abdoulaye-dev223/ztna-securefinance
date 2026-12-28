@@ -212,3 +212,6 @@ Protection anti-bruteforce : verrouillage temporaire (5 min, jusqu'à 15 min) ap
 - **25/12/2026** — Étape 4b : compte leurre `svc-backup` (désactivé) dans Keycloak, identifiants plantés dans le honeypot ; test T21 réussi. **Étape 4 terminée.**
 - **25/12/2026** — Étape 5 : collecte Alloy → Loki → Grafana, tableau de bord SOC et 3 alertes provisionnés en code, console protégée par le ZTNA ; tests T22 à T24 réussis. **Socle obligatoire complet.**
 - **26/12/2026** — Étape 6 : scénario « identifiants compromis » — la MFA bloque l'attaquant, verrouillage après 5 codes faux (faiblesse de configuration corrigée), 4e alerte (bruteforce) ; tests T25 à T27 réussis. Bonus : un samedi soir, même avec mot de passe et code valides, l'accès d'un employé est refusé par le contrôle horaire (défense en profondeur).
+
+## Démonstration
+Voir [scripts/DEMO.md](scripts/DEMO.md).
