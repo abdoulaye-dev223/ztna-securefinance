@@ -98,3 +98,34 @@ groups:
         annotations:
           summary: "Balayage automatisé depuis {{ $labels.ip }}"
           description: "Plus de 15 chemins distincts demandés en 60 s sur le honeypot (reconnaissance). Actions : surveiller l'IP {{ $labels.ip }}, vérifier les refus Pomerium associés, envisager un blocage préventif."
+
+      - uid: bruteforce-keycloak
+        title: "HAUTE - Échecs d'authentification répétés (bruteforce)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: loki
+            model:
+              refId: A
+              queryType: instant
+              editorMode: code
+              expr: 'sum by (ip) (count_over_time({container="keycloak"} |= "LOGIN_ERROR" |= `realmName="securefinance"` != `username="svc-backup"` | regexp `ipAddress="(?P<ip>[^"]+)"` [5m]))'
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: { type: gt, params: [4] }
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels: { gravite: haute }
+        annotations:
+          summary: "Au moins 5 échecs d'authentification en 5 min depuis {{ $labels.ip }}"
+          description: "Série d'échecs (mot de passe ou code MFA) sur le realm securefinance : bruteforce ou identifiants volés. Actions : identifier le compte visé (journal Keycloak), vérifier son verrouillage, contacter l'utilisateur et réinitialiser son mot de passe si l'hameçonnage est confirmé, bloquer l'IP {{ $labels.ip }}."

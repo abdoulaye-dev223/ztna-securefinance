@@ -19,7 +19,7 @@ chiffrement TLS 1.3, honeypots et supervision centralisée.
 - [x] Étape 3 — Pomerium : PEP, refus par défaut, RBAC, contexte, TLS 1.3
 - [x] Étape 4 — Honeypots (portail, API, leurres)
 - [x] Étape 5 — Logs et alertes (Alloy + Loki + Grafana)
-- [ ] Étape 6 — Tests et scénarios d'attaque
+- [x] Étape 6 — Tests et scénarios d'attaque
 - [ ] Étape 7 — Rapport, diagrammes, démo
 
 ## 3. Architecture
@@ -111,6 +111,7 @@ Tableau de bord et alertes sont **provisionnés en code** (`monitoring/`), donc 
 | Honeytoken utilisé | `evenement="honeytoken_utilise"` (honeypot), groupé par IP | critique |
 | Compte leurre Keycloak visé | `LOGIN_ERROR` + `username="svc-backup"` (Keycloak), IP extraite par regexp | critique |
 | Scan automatisé détecté | `evenement="scan_detecte"` (honeypot), groupé par IP | haute |
+| Échecs d'authentification répétés | ≥ 5 `LOGIN_ERROR` du realm `securefinance` en 5 min (hors compte leurre), groupés par IP | haute |
 
 Chaque alerte indique **quoi**, **qui** (IP source) et **que faire** (actions de réponse).
 Ajustements réalisés : exclusion des lignes non JSON (`| __error__=""`) et du faux positif Pomerium `user-unauthenticated`.
@@ -136,7 +137,7 @@ Point de vigilance : le socket Docker monté (en lecture seule) dans Alloy donne
 | `svc-backup` | *(aucun — compte **désactivé**)* | **Compte leurre** : toute tentative déclenche `LOGIN_ERROR` / `user_disabled` |
 
 Tous les comptes ont la MFA TOTP obligatoire (*Configure OTP* en action par défaut).
-Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux d'événements utilisateurs et admin activés.
+Protection anti-bruteforce : verrouillage temporaire (5 min, jusqu'à 15 min) après 5 échecs de mot de passe **ou 5 échecs du code MFA** (« Maximum Secondary Authentication Failures », initialement à 0 : les codes OTP faux ne verrouillaient pas le compte, faiblesse détectée par le test T26 et corrigée). Journaux d'événements utilisateurs et admin activés.
 
 **Client OIDC `pomerium`** : client confidentiel (Authorization Code flow uniquement), redirection `https://authenticate.ztna.lab/oauth2/callback`, groupes transmis dans le claim `groups`. Son secret est stocké dans `.env` (non versionné).
 
@@ -179,9 +180,12 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 | T22 | Collecte centralisée | Journaux de tous les conteneurs dans Loki | 8 conteneurs présents dans Loki (`label/container/values`) | `docs/preuves/T22` |
 | T23 | Tableau de bord SOC après attaque rejouée | Compteurs mis à jour | Honeytokens 2, compte leurre 2, scans 1, refus PEP 0 (faux positifs exclus) | `docs/preuves/T23` |
 | T24 | Alertes (attaque complète rejouée en < 5 min) | Alertes déclenchées avec IP + actions | **3 alertes en état *Firing*** (honeytoken, compte leurre, scan), IP `10.10.10.5` | `docs/preuves/T24` |
+| T25 | Mot de passe d'Alice volé (hameçonnage), sans son téléphone | Accès refusé | Bloqué à l'écran du code OTP, codes faux refusés | `docs/preuves/T25` |
+| T26 | 5 codes OTP faux, puis le vrai code | Verrouillage du compte | Vrai code refusé ; journal `user_temporarily_disabled` après 5 `invalid_user_credentials` | `docs/preuves/T26` |
+| T27 | Supervision du bruteforce | Détection SOC | Pic d'échecs Keycloak sur le tableau de bord + alerte « échecs répétés » | `docs/preuves/T27` |
 
 ## 8. Scénarios d'attaque (laboratoire uniquement)
-1. Identifiants compromis → la MFA bloque l'accès
+1. Identifiants compromis → la MFA bloque l'accès ✅ (T25 à T27)
 2. Tentative de contournement des contrôles ZTNA
 3. Tentative d'interception du trafic → protection TLS 1.3
 
@@ -207,3 +211,4 @@ Protection anti-bruteforce : verrouillage temporaire après 5 échecs. Journaux 
 - **25/12/2026** — Étape 4a : honeypot Web + API isolé (zone DECOY), honeytoken dans `config.old`, détection comportementale des scans ; tests T16 à T20 réussis.
 - **25/12/2026** — Étape 4b : compte leurre `svc-backup` (désactivé) dans Keycloak, identifiants plantés dans le honeypot ; test T21 réussi. **Étape 4 terminée.**
 - **25/12/2026** — Étape 5 : collecte Alloy → Loki → Grafana, tableau de bord SOC et 3 alertes provisionnés en code, console protégée par le ZTNA ; tests T22 à T24 réussis. **Socle obligatoire complet.**
+- **26/12/2026** — Étape 6 : scénario « identifiants compromis » — la MFA bloque l'attaquant, verrouillage après 5 codes faux (faiblesse de configuration corrigée), 4e alerte (bruteforce) ; tests T25 à T27 réussis. Bonus : un samedi soir, même avec mot de passe et code valides, l'accès d'un employé est refusé par le contrôle horaire (défense en profondeur).
